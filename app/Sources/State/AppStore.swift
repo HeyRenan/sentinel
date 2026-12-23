@@ -67,7 +67,13 @@ final class AppStore: ObservableObject {
         self.paths = paths
         let loadedConfig = ConfigRepository.load(from: paths.configFile)
         var initialConfig = loadedConfig
-        let passwordExists = FileManager.default.fileExists(atPath: paths.authFile.path)
+        var passwordExists = KeychainAuthStore.load() != nil
+        if !passwordExists, let fileData = try? Data(contentsOf: paths.authFile) {
+            passwordExists = true
+            if KeychainAuthStore.save(fileData) {
+                try? FileManager.default.removeItem(at: paths.authFile)
+            }
+        }
         if passwordExists {
             initialConfig.onboarded = true
         }

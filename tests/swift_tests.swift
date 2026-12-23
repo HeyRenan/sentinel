@@ -15,6 +15,7 @@ struct SwiftTests {
         defer { L10n.set(.auto) }
         try testPasswordAuth()
         try testLegacyAuthUpgradeFlag()
+        testKeychainAuthStore()
         try testConfigRoundtrip()
         testFormattersAndCatalog()
         try testLocalizationSwitching()
@@ -62,6 +63,22 @@ struct SwiftTests {
         let verified = PasswordAuth.verify(password: "abc123", authData: data)
         check(verified.isValid && verified.needsUpgrade, "Legacy hash must verify and request upgrade")
         check(!PasswordAuth.verify(password: "nope", authData: data).isValid, "Invalid legacy password must fail")
+    }
+
+    private static func testKeychainAuthStore() {
+        let svc = "com.sentinel.panel.auth.test.\(UUID().uuidString)"
+        defer { _ = KeychainAuthStore.delete(service: svc) }
+        let sample = Data("payload-v1".utf8)
+        guard KeychainAuthStore.save(sample, service: svc) else {
+            // Headless CI environments may not unlock the login keychain; skip cleanly.
+            return
+        }
+        check(KeychainAuthStore.load(service: svc) == sample, "KeychainAuthStore must load saved payload")
+        let updated = Data("payload-v2".utf8)
+        check(KeychainAuthStore.save(updated, service: svc), "KeychainAuthStore must update existing payload")
+        check(KeychainAuthStore.load(service: svc) == updated, "KeychainAuthStore must return updated payload")
+        check(KeychainAuthStore.delete(service: svc), "KeychainAuthStore must delete payload")
+        check(KeychainAuthStore.load(service: svc) == nil, "Deleted Keychain entry must return nil")
     }
 
     private static func testConfigRoundtrip() throws {

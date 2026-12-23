@@ -2,6 +2,7 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 import LocalAuthentication
+import Security
 
 enum PasswordAuth {
     static let currentAlgorithm = "pbkdf2-sha256"
@@ -110,6 +111,52 @@ enum PasswordAuth {
         await Task.detached(priority: .userInitiated) {
             verify(password: password, authData: authData)
         }.value
+    }
+}
+
+enum KeychainAuthStore {
+    static let defaultService = "com.sentinel.panel.auth"
+    static let defaultAccount = "panel-password"
+
+    private static func baseQuery(service: String, account: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+    }
+
+    static func load(service: String = defaultService, account: String = defaultAccount) -> Data? {
+        var query = baseQuery(service: service, account: account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else {
+            return nil
+        }
+        return result as? Data
+    }
+
+    static func save(_ data: Data, service: String = defaultService, account: String = defaultAccount) -> Bool {
+        let query = baseQuery(service: service, account: account)
+        let update: [String: Any] = [kSecValueData as String: data]
+        let status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        if status == errSecSuccess {
+            return true
+        }
+        guard status == errSecItemNotFound else {
+            return false
+        }
+        var addQuery = query
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
+    }
+
+    @discardableResult
+    static func delete(service: String = defaultService, account: String = defaultAccount) -> Bool {
+        let status = SecItemDelete(baseQuery(service: service, account: account) as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 }
 

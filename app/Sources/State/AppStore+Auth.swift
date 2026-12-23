@@ -6,9 +6,27 @@ extension AppStore {
         hasPassword && config.biometricUnlockEnabled && biometricsAvailable
     }
 
+    func loadAuthPayload() -> Data? {
+        if let keychainData = KeychainAuthStore.load() {
+            return keychainData
+        }
+        guard let fileData = try? Data(contentsOf: paths.authFile) else {
+            return nil
+        }
+        // Migrate legacy panel.auth into Keychain once available, then remove the plaintext-path dependency.
+        if KeychainAuthStore.save(fileData) {
+            try? FileManager.default.removeItem(at: paths.authFile)
+        }
+        return fileData
+    }
+
     @discardableResult
     func persistAuthPayload(_ payload: Data) -> Bool {
-        writePrivateAtomically(payload, to: paths.authFile, permissions: 0o600)
+        if KeychainAuthStore.save(payload) {
+            try? FileManager.default.removeItem(at: paths.authFile)
+            return true
+        }
+        return writePrivateAtomically(payload, to: paths.authFile, permissions: 0o600)
     }
 
     func completeUnlock() {
@@ -40,7 +58,7 @@ extension AppStore {
             return false
         }
         guard !isAuthenticating else { return false }
-        guard let data = try? Data(contentsOf: paths.authFile) else { return false }
+        guard let data = loadAuthPayload() else { return false }
         isAuthenticating = true
         let check = await PasswordAuth.verifyAsync(password: pw, authData: data)
         if check.isValid {
@@ -81,7 +99,7 @@ extension AppStore {
         isAuthenticating = true
         defer { isAuthenticating = false }
         if hasPassword {
-            guard let data = try? Data(contentsOf: paths.authFile),
+            guard let data = loadAuthPayload(),
                   await PasswordAuth.verifyAsync(password: current, authData: data).isValid else {
                 return tr("Current password is incorrect.", pt: "Senha atual incorreta.")
             }
@@ -105,14 +123,21 @@ extension AppStore {
         guard hasPassword else { return nil }
         isAuthenticating = true
         defer { isAuthenticating = false }
-        guard let data = try? Data(contentsOf: paths.authFile),
+        guard let data = loadAuthPayload(),
               await PasswordAuth.verifyAsync(password: current, authData: data).isValid else {
             return tr("Current password is incorrect.", pt: "Senha atual incorreta.")
         }
-        do {
-            try FileManager.default.removeItem(at: paths.authFile)
-        } catch {
-            return tr("Could not remove password file.", pt: "Não foi possível remover o arquivo de senha.")
+        let keychainDeleted = KeychainAuthStore.delete()
+        var fileDeleted = true
+        if FileManager.default.fileExists(atPath: paths.authFile.path) {
+            do {
+                try FileManager.default.removeItem(at: paths.authFile)
+            } catch {
+                fileDeleted = false
+            }
+        }
+        if !keychainDeleted || !fileDeleted {
+            return tr("Could not remove stored password.", pt: "Não foi possível remover a senha armazenada.")
         }
         hasPassword = false
         locked = false
