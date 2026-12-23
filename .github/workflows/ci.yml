@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run lint checks and native Swift unit tests
+        run: make check
+
+      - name: Build macOS app bundle
+        run: make build
+
+      - name: Verify CLI version and code signature
+        run: |
+          ./Sentinel.app/Contents/MacOS/Sentinel --version
+          codesign --verify --strict Sentinel.app
+
+      - name: Clean build artifacts
+        run: rm -rf Sentinel.app

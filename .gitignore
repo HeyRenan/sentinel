@@ -1,0 +1,6 @@
+Sentinel.app/
+.DS_Store
+data/
+AppIcon-1024.png
+AppIcon.iconset/
+.tmp/
