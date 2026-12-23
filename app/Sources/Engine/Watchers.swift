@@ -6,31 +6,38 @@ final class PathWatcher: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.sentinel.pathwatcher", qos: .utility)
     private let plistDirs: [String]
     private let plistSet: Set<String>
+    private let configSet: Set<String>
     private let watchedPaths: [String]
     private let onPersistChange: @Sendable () -> Void
     private let onBackdoorChange: @Sendable () -> Void
+    private let onConfigChange: (@Sendable () -> Void)?
 
     private var sources: [String: DispatchSourceFileSystemObject] = [:]
     private var debounceWork: DispatchWorkItem?
     private var pendingPersist = false
     private var pendingBackdoor = false
+    private var pendingConfig = false
     private var needsRebuild = false
     private var isRunning = false
 
     init(
         plistDirs: [String],
+        configPaths: [String] = [],
         onPersistChange: @escaping @Sendable () -> Void,
-        onBackdoorChange: @escaping @Sendable () -> Void
+        onBackdoorChange: @escaping @Sendable () -> Void,
+        onConfigChange: (@Sendable () -> Void)? = nil
     ) {
         self.plistDirs = plistDirs
         self.plistSet = Set(plistDirs)
+        self.configSet = Set(configPaths)
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let sshDir = (home as NSString).appendingPathComponent(".ssh")
         let authKeys = (sshDir as NSString).appendingPathComponent("authorized_keys")
         var seen: Set<String> = []
-        self.watchedPaths = (plistDirs + ["/etc", "/etc/hosts", sshDir, authKeys]).filter { seen.insert($0).inserted }
+        self.watchedPaths = (plistDirs + ["/etc", "/etc/hosts", sshDir, authKeys] + configPaths).filter { seen.insert($0).inserted }
         self.onPersistChange = onPersistChange
         self.onBackdoorChange = onBackdoorChange
+        self.onConfigChange = onConfigChange
     }
 
     func start() {
@@ -77,7 +84,11 @@ final class PathWatcher: @unchecked Sendable {
                 if self.plistSet.contains(path) {
                     self.pendingPersist = true
                 }
-                self.pendingBackdoor = true
+                if self.configSet.contains(path) {
+                    self.pendingConfig = true
+                } else {
+                    self.pendingBackdoor = true
+                }
                 if flags.contains(.delete) || flags.contains(.rename) {
                     self.needsRebuild = true
                 }
@@ -97,9 +108,11 @@ final class PathWatcher: @unchecked Sendable {
             guard let self, self.isRunning else { return }
             let runPersist = self.pendingPersist
             let runBackdoor = self.pendingBackdoor
+            let runConfig = self.pendingConfig
             let shouldRebuild = self.needsRebuild
             self.pendingPersist = false
             self.pendingBackdoor = false
+            self.pendingConfig = false
             self.needsRebuild = false
 
             if runPersist {
@@ -107,6 +120,9 @@ final class PathWatcher: @unchecked Sendable {
             }
             if runBackdoor {
                 self.onBackdoorChange()
+            }
+            if runConfig {
+                self.onConfigChange?()
             }
             if shouldRebuild {
                 self.rebuildWatches()

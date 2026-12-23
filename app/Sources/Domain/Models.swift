@@ -181,7 +181,7 @@ enum EventCategory: String, CaseIterable, Identifiable {
             return .network
         case "auth", "login", "toggle", "admin", "panel_fail", "physical":
             return .access
-        case "persist", "clock", "clock_ok", "erro", "ack", "info":
+        case "persist", "tamper", "clock", "clock_ok", "erro", "ack", "info":
             return .system
         default:
             return .other

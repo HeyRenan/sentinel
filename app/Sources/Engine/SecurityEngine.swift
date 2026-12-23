@@ -39,6 +39,19 @@ final class SecurityEngine: @unchecked Sendable {
     static let standardWebPorts: Set<String> = [
         "80", "443", "8080", "8443",
     ]
+    enum ConfigTamperKind: Equatable, Sendable {
+        case none
+        case configModified
+        case configDeleted
+    }
+
+    static func classifyConfigChange(previousHash: String, currentHash: String) -> ConfigTamperKind {
+        guard !previousHash.isEmpty else { return .none }
+        if currentHash.isEmpty { return .configDeleted }
+        if currentHash != previousHash { return .configModified }
+        return .none
+    }
+
     static let tunnelProcs: Set<String> = [
         "ngrok", "cloudflared", "autossh", "gost", "frpc", "chisel",
     ]
@@ -110,6 +123,8 @@ final class SecurityEngine: @unchecked Sendable {
     private var plistHashes: [String: String] = [:]
     private var hostsHash = ""
     private var authKeysHash = ""
+    private var configHash = ""
+    private var authFileExisted = false
     private var cronHash = ""
     private var adminSet: Set<String> = []
     private var togglesState = FastToggles(ssh: false, womp: false, ard: false, firewall: "desconhecido")
@@ -167,6 +182,18 @@ final class SecurityEngine: @unchecked Sendable {
             self.awayMode = awayMode
             self.hasPassword = hasPassword
             self.isOwnerUnlocked = isOwnerUnlocked
+        }
+    }
+
+    func recordExpectedConfigHash(_ hash: String) {
+        queue.async { [weak self] in
+            self?.configHash = hash
+        }
+    }
+
+    func recordExpectedAuthFileState(exists: Bool) {
+        queue.async { [weak self] in
+            self?.authFileExisted = exists
         }
     }
 
@@ -307,11 +334,15 @@ final class SecurityEngine: @unchecked Sendable {
 
             let pw = PathWatcher(
                 plistDirs: Self.plistDirs,
+                configPaths: [paths.dataDir.path, paths.configFile.path, paths.authFile.path],
                 onPersistChange: { [weak self] in
                     self?.queue.async { self?.checkPersistenceLocked() }
                 },
                 onBackdoorChange: { [weak self] in
                     self?.queue.async { self?.checkBackdoorFilesLocked() }
+                },
+                onConfigChange: { [weak self] in
+                    self?.queue.async { self?.checkConfigTamperLocked() }
                 }
             )
             self.pathWatcher = pw
@@ -509,6 +540,8 @@ final class SecurityEngine: @unchecked Sendable {
         plistHashes = SystemProbes.hashDirectories(Self.plistDirs)
         hostsHash = SystemProbes.hashFile(Self.hostsFile)
         authKeysHash = SystemProbes.hashFile(Self.authKeysFile)
+        configHash = SystemProbes.hashFile(paths.configFile.path)
+        authFileExisted = FileManager.default.fileExists(atPath: paths.authFile.path)
         cronHash = SystemProbes.hashCronAndLoginHook()
         adminSet = SystemProbes.listAdmins()
         loginsPrev = SystemProbes.listActiveLogins()
@@ -1067,6 +1100,64 @@ final class SecurityEngine: @unchecked Sendable {
             }
             authKeysHash = authDigest
         }
+    }
+
+    private func checkConfigTamperLocked() {
+        let currentHash = SystemProbes.hashFile(paths.configFile.path)
+        switch Self.classifyConfigChange(previousHash: configHash, currentHash: currentHash) {
+        case .configModified:
+            emitLocked(
+                msg: "config.json alterado externamente",
+                alert: true,
+                kind: "tamper",
+                data: ["path": paths.configFile.path, "subtype": "config_modified"],
+                crit: true,
+                title: tr("Sentinel config.json modified externally", pt: "Arquivo config.json alterado externamente"),
+                summary: paths.configFile.path,
+                category: "system",
+                risk: 90,
+                reasons: [tr("Configuration modified outside Sentinel", pt: "Configuração alterada fora do Sentinel")]
+            )
+            captureEvidenceLocked("config_tamper")
+            configHash = currentHash
+        case .configDeleted:
+            emitLocked(
+                msg: "config.json removido externamente",
+                alert: true,
+                kind: "tamper",
+                data: ["path": paths.configFile.path, "subtype": "config_deleted"],
+                crit: true,
+                title: tr("Sentinel config.json deleted", pt: "Arquivo config.json do Sentinel removido"),
+                summary: paths.configFile.path,
+                category: "system",
+                risk: 90,
+                reasons: [tr("Configuration file deleted outside Sentinel", pt: "Arquivo de configuração removido fora do Sentinel")]
+            )
+            captureEvidenceLocked("config_deleted")
+            configHash = ""
+        case .none:
+            if configHash.isEmpty && !currentHash.isEmpty {
+                configHash = currentHash
+            }
+        }
+
+        let authExistsNow = FileManager.default.fileExists(atPath: paths.authFile.path)
+        if authFileExisted && !authExistsNow {
+            emitLocked(
+                msg: "panel.auth removido externamente",
+                alert: true,
+                kind: "tamper",
+                data: ["path": paths.authFile.path, "subtype": "auth_deleted"],
+                crit: true,
+                title: tr("Sentinel panel.auth deleted", pt: "Arquivo panel.auth do Sentinel removido"),
+                summary: paths.authFile.path,
+                category: "system",
+                risk: 95,
+                reasons: [tr("Legacy password file deleted outside Sentinel", pt: "Arquivo de senha removido fora do Sentinel")]
+            )
+            captureEvidenceLocked("auth_deleted")
+        }
+        authFileExisted = authExistsNow
     }
 
     private func checkTogglesLocked() {

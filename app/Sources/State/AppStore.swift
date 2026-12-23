@@ -375,6 +375,7 @@ final class AppStore: ObservableObject {
         let ok = ConfigRepository.save(config, to: paths.configFile)
         if ok {
             L10n.set(config.language)
+            engine.recordExpectedConfigHash(SystemProbes.hashFile(paths.configFile.path))
             engine.updateConfig(config)
             if notify {
                 showToast(tr("Settings saved", pt: "Configurações salvas"))

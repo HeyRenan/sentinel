@@ -416,6 +416,19 @@ struct SwiftTests {
         check(correlator.recordAndCorrelate(kind: "persist", title: "Novo plist", now: 100) == "", "First signal has no correlation")
         check(correlator.recordAndCorrelate(kind: "listener", title: "Nova porta", now: 150) == "Novo plist", "Different signal within window must correlate")
         check(correlator.recordAndCorrelate(kind: "tunel", title: "Túnel", now: 900) == "", "Expired window must not correlate")
+
+        // Config tamper classification
+        check(SecurityEngine.classifyConfigChange(previousHash: "", currentHash: "abc") == .none, "Initial config creation must not trigger tamper")
+        check(SecurityEngine.classifyConfigChange(previousHash: "abc", currentHash: "abc") == .none, "Unchanged config hash must not trigger tamper")
+        check(SecurityEngine.classifyConfigChange(previousHash: "abc", currentHash: "def") == .configModified, "Changed config hash must report configModified")
+        check(SecurityEngine.classifyConfigChange(previousHash: "abc", currentHash: "") == .configDeleted, "Missing config hash must report configDeleted")
+
+        let tamperEv = Event(ts: "2026-05-01 23:00:00", kind: "tamper", msg: "config.json alterado", alert: true, crit: true, h: "tm1", data: ["subtype": "config_modified"])
+        check(tamperEv.category == .system, "tamper event must map to .system category")
+        check(humanizeEvent(tamperEv) == "Arquivo config.json alterado externamente", "tamper config_modified must humanize in PT")
+        L10n.set(.en)
+        check(humanizeEvent(tamperEv) == "Sentinel config.json modified externally", "tamper config_modified must humanize in EN")
+        L10n.set(.pt)
     }
 
     private static func testSystemProbesAndParsers() {

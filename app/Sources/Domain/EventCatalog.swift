@@ -69,6 +69,13 @@ func humanizeEvent(_ event: Event) -> String {
         case "usb_mount":     return tr("External device mounted", pt: "Dispositivo externo conectado")
         default:              return tr("Physical access while away", pt: "Acesso físico durante ausência")
         }
+    case "tamper":
+        switch subtype {
+        case "config_deleted":  return tr("Sentinel config.json deleted", pt: "Arquivo config.json do Sentinel removido")
+        case "config_modified": return tr("Sentinel config.json modified externally", pt: "Arquivo config.json alterado externamente")
+        case "auth_deleted":    return tr("Sentinel panel.auth deleted", pt: "Arquivo panel.auth do Sentinel removido")
+        default:                return tr("Sentinel configuration tampered", pt: "Alteração externa na configuração do Sentinel")
+        }
     case "admin":
         return tr("New administrator added", pt: "Novo administrador adicionado")
     case "panel_fail":
@@ -225,6 +232,11 @@ func eventGuidance(_ event: Event) -> String {
                 pt: "Evento de acesso físico registrado durante o período de vigilância."
             )
         }
+    case "tamper":
+        return tr(
+            "Sentinel's local configuration or auth file was changed outside the app. Review your trust rules, schedule, and active sessions.",
+            pt: "A configuração local ou arquivo de senha do Sentinel foi alterado fora do app. Revise suas regras de confiança, expediente e sessões ativas."
+        )
     case "admin":
         return tr(
             "A new account was added to the admin group. Remove it immediately if unauthorized.",

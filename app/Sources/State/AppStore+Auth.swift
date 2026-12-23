@@ -16,6 +16,7 @@ extension AppStore {
         // Migrate legacy panel.auth into Keychain once available, then remove the plaintext-path dependency.
         if KeychainAuthStore.save(fileData) {
             try? FileManager.default.removeItem(at: paths.authFile)
+            engine.recordExpectedAuthFileState(exists: false)
         }
         return fileData
     }
@@ -24,9 +25,14 @@ extension AppStore {
     func persistAuthPayload(_ payload: Data) -> Bool {
         if KeychainAuthStore.save(payload) {
             try? FileManager.default.removeItem(at: paths.authFile)
+            engine.recordExpectedAuthFileState(exists: false)
             return true
         }
-        return writePrivateAtomically(payload, to: paths.authFile, permissions: 0o600)
+        let ok = writePrivateAtomically(payload, to: paths.authFile, permissions: 0o600)
+        if ok {
+            engine.recordExpectedAuthFileState(exists: true)
+        }
+        return ok
     }
 
     func completeUnlock() {
@@ -139,6 +145,7 @@ extension AppStore {
         if !keychainDeleted || !fileDeleted {
             return tr("Could not remove stored password.", pt: "Não foi possível remover a senha armazenada.")
         }
+        engine.recordExpectedAuthFileState(exists: false)
         hasPassword = false
         locked = false
         failedUnlockAttempts = 0
